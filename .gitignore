@@ -1,0 +1,14 @@
+# Raw traffic from real runs can hold account tokens. It never goes in git.
+results/
+runs/
+*.har
+flows.jsonl
+
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.DS_Store
