@@ -1,0 +1,100 @@
+# contextcanary
+
+<!-- BADGES:START -->
+<p align="center">
+  <a href="https://github.com/sainakakkar2006/contextcanary/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/sainakakkar2006/contextcanary/actions/workflows/tests.yml/badge.svg"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="Status: early" src="https://img.shields.io/badge/status-early-orange">
+</p>
+<!-- BADGES:END -->
+
+Author: Saina Kakkar
+
+### Project Description
+
+Desktop AI apps like dictation tools, meeting notetakers and AI assistants can read a lot on your computer. Many of them ask for Accessibility or Screen Recording permission, so they can see your screen, your clipboard and the text field you are typing in.
+
+Their help pages explain what they send to their servers. For example a page might say password fields are skipped, or that only the app name is sent when a setting is off. I could not find anyone who checks those sentences against the real network traffic, so I am building a tool that does.
+
+The idea is simple. Put a fake value (a canary) in every place an app could read, trigger the app, record its traffic, and search the traffic for the canaries. Every canary carries a short code for the place it came from, so a match says exactly what left the machine.
+
+### Status
+
+This is an early version. Right now the tool only lists the places it will test. Canary generation, traffic matching and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+
+### Places it tests
+
+| Place | Code | What goes there |
+|---|---|---|
+| `screen` | SCR | Text shown in the active window |
+| `before_cursor` | BCR | Text before the cursor in the focused field |
+| `after_cursor` | ACR | Text after the cursor in the focused field |
+| `background_window` | BGW | Text in a window behind the active one |
+| `code_file_name` | FIL | Name of a file open in a code editor |
+| `clipboard` | CLP | Text copied to the clipboard |
+| `password_native` | PWN | A native macOS password field |
+| `password_web` | PWW | A web page `<input type=password>` |
+| `password_custom` | PWC | A password box built from a plain `div` |
+
+The three password rows are there on purpose. An app can skip the native macOS password field and still read a web or custom one, because those look like normal text to the system.
+
+### How it will work
+
+```
+ fake values placed            app reads context           mitmproxy records
+ on screen, clipboard,  --->   and sends a request  --->   every request and
+ password fields                                            WebSocket message
+                                                                   |
+                                                                   v
+                         report: what the docs say   <---   search for canaries
+                         vs what the traffic showed         (plain, encoded, hashed)
+```
+
+### Rules I follow when testing
+
+1. Only my own Mac and my own accounts.
+2. Canaries are fake values. No real personal data is on screen during a run.
+3. No decompiling apps and no bypassing certificate pinning. If an app pins its certificates, the result is "could not measure".
+4. Raw traffic never goes in this repo. It can hold account tokens, so `results/` and `runs/` are in `.gitignore`.
+5. If the traffic disagrees with an app's docs, I tell the vendor first and wait at least 30 days before this README names the app.
+
+### Run
+
+1. Clone the repo and go into it.
+2. List the places (no install needed, Python 3.10 or newer):
+
+```bash
+PYTHONPATH=src python3 -m contextcanary places
+PYTHONPATH=src python3 -m contextcanary places --json
+```
+
+Prefer a command on your PATH? `pip install -e .` and then run `contextcanary places`.
+
+### Verify
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
+
+### Roadmap
+
+- [x] Places list and CLI
+- [ ] `new-run`: one fresh canary per place for each run
+- [ ] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
+- [ ] mitmproxy addon that records requests and WebSocket messages
+- [ ] A small leaky demo app and an end-to-end test
+- [ ] macOS runner that places the canaries and triggers the app
+- [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
+- [ ] First real results, after the disclosure window
+
+### Related work
+
+- Leaky Forms (USENIX Security 2022) found emails and passwords leaking from web forms, in plain, encoded and hashed form. My matcher follows the same idea.
+- LeakyLM (2026) looked at web AI chat apps sending data to trackers. contextcanary looks at desktop apps and the context they read from your machine.
+
+### License
+
+MIT
