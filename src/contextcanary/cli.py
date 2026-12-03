@@ -6,9 +6,11 @@ Exit codes: 0 means success, 2 means bad usage.
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from contextcanary import __version__
 from contextcanary.places import PLACES
+from contextcanary.runs import CANARIES_FILE, create_run, load_run
 
 
 def build_parser():
@@ -20,6 +22,10 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", required=True)
     places = commands.add_parser("places", help="list the places a run puts canaries in")
     places.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+    new_run = commands.add_parser("new-run", help="make a run folder with a fresh canary for every place")
+    new_run.add_argument("--out", type=Path, default=Path("runs"), help="where run folders go (default: runs)")
+    new_run.add_argument("--note", default="", help='a label for the run, for example "context awareness on"')
     return parser
 
 
@@ -38,11 +44,30 @@ def print_places(as_json):
         print(f"{p.id:<{width}}  {p.code}  {mark:<9}  {p.description}")
 
 
+def start_new_run(out_dir, note):
+    if out_dir.exists() and not out_dir.is_dir():
+        print(f"contextcanary: {out_dir} is a file, not a folder", file=sys.stderr)
+        return 2
+
+    run_dir = create_run(out_dir, note=note)
+    data = load_run(run_dir)
+    print(f"New run: {run_dir}")
+    print(f"Canaries saved to {run_dir / CANARIES_FILE}")
+    print()
+    width = max(len(row["place"]) for row in data["canaries"])
+    for row in data["canaries"]:
+        print(f"{row['place']:<{width}}  {row['value']}")
+    return 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "places":
         print_places(args.json)
-    return 0
+        return 0
+    if args.command == "new-run":
+        return start_new_run(args.out, args.note)
+    return 2
 
 
 if __name__ == "__main__":
