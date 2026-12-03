@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool lists the places it will test and makes a fresh set of canaries for each run. Traffic matching and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool lists the places it will test, makes a fresh set of canaries for each run, and can search saved request bodies for them. Recording live traffic and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -87,7 +87,38 @@ password_custom    CC-PWC-Q5G2X7M0YBKA
 
 Each value is `CC`, the place code, then 12 random characters. The random part leaves out I, L, O and U so it is hard to misread. Every run gets new values, so if one shows up in traffic later, it points to exactly one run and one place.
 
+4. Search saved bodies for that run's canaries. Give it the run folder and any files or folders of request or response bodies:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary scan runs/20261202-190512-a3f9 captured/
+```
+
+```
+captured/req-014.bin: clipboard CC-CLP-HM1E9RA5F2KH found as plain (gzip body)
+captured/req-022.json: password_web CC-PWW-QTTAR83KHJSZ found as base64 (raw body)
+Scanned 31 files for run 20261202-190512-a3f9: 2 canary matches.
+```
+
+It exits with 1 when it finds a canary, so it can fail a CI job.
+
 Prefer a command on your PATH? `pip install -e .` and then run `contextcanary places`.
+
+### What the matcher looks for
+
+An app may encode, hash or compress text before sending it, so the matcher does not only search for the plain value.
+
+| Shape | Example of what it catches |
+|---|---|
+| plain, any case | `"ctx": "cc-clp-hm1e9ra5f2kh"` |
+| URL-encoded | `q=CC%2DCLP%2DHM1E9RA5F2KH` |
+| JSON `\u00XX` escapes | `"CC-..."` |
+| base64 and base64url | the value base64-encoded inside a longer message, at any byte position |
+| hex | `43432d434c502d...` |
+| MD5, SHA-1, SHA-256 | a hex hash of the value |
+
+Before searching, it unpacks gzip, zlib, deflate, zstd and brotli bodies, including one layer inside another. Every unpacked layer is capped at 32 MiB, so a tiny "zip bomb" body cannot fill up memory. Brotli needs `pip install brotli`, and zstd before Python 3.14 needs `pip install zstandard` (or `pip install -e ".[compression]"` for both).
+
+Base64 needs extra care. It turns every 3 bytes into 4 characters, so the same value looks different depending on where it starts inside a message. The matcher builds all 3 versions and keeps only the characters that come from the value itself.
 
 ### Verify
 
@@ -95,13 +126,13 @@ Prefer a command on your PATH? `pip install -e .` and then run `contextcanary pl
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
+The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13). The brotli and zstd tests are skipped if those libraries are not installed; CI installs them.
 
 ### Roadmap
 
 - [x] Places list and CLI
 - [x] `new-run`: one fresh canary per place for each run
-- [ ] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
+- [x] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
 - [ ] mitmproxy addon that records requests and WebSocket messages
 - [ ] A small leaky demo app and an end-to-end test
 - [ ] macOS runner that places the canaries and triggers the app
