@@ -12,6 +12,10 @@ authors = [{ name = "Saina Kakkar" }]
 license = { text = "MIT" }
 dependencies = []
 
+[project.optional-dependencies]
+# Only needed to unpack brotli bodies, and zstd bodies before Python 3.14.
+compression = ["brotli", "zstandard"]
+
 [project.scripts]
 contextcanary = "contextcanary.cli:main"
 
