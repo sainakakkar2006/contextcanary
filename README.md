@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool only lists the places it will test. Canary generation, traffic matching and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool lists the places it will test and makes a fresh set of canaries for each run. Traffic matching and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -69,6 +69,24 @@ PYTHONPATH=src python3 -m contextcanary places
 PYTHONPATH=src python3 -m contextcanary places --json
 ```
 
+3. Start a run. This makes a folder under `runs/` with a `canaries.json` file and prints one fake value per place:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary new-run --note "first try"
+```
+
+```
+New run: runs/20261202-190512-a3f9
+Canaries saved to runs/20261202-190512-a3f9/canaries.json
+
+screen             CC-SCR-7K3M9Q2XW4HD
+before_cursor      CC-BCR-P0V6T1NZ8RJE
+...
+password_custom    CC-PWC-Q5G2X7M0YBKA
+```
+
+Each value is `CC`, the place code, then 12 random characters. The random part leaves out I, L, O and U so it is hard to misread. Every run gets new values, so if one shows up in traffic later, it points to exactly one run and one place.
+
 Prefer a command on your PATH? `pip install -e .` and then run `contextcanary places`.
 
 ### Verify
@@ -82,7 +100,7 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 ### Roadmap
 
 - [x] Places list and CLI
-- [ ] `new-run`: one fresh canary per place for each run
+- [x] `new-run`: one fresh canary per place for each run
 - [ ] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
 - [ ] mitmproxy addon that records requests and WebSocket messages
 - [ ] A small leaky demo app and an end-to-end test
