@@ -1,6 +1,7 @@
 """Command-line entry point for contextcanary.
 
-Exit codes: 0 means success, 2 means bad usage.
+Exit codes: 0 means success (for scan: no canary found), 1 means scan found
+at least one canary, 2 means bad usage.
 """
 
 import argparse
@@ -9,6 +10,7 @@ import sys
 from pathlib import Path
 
 from contextcanary import __version__
+from contextcanary.matcher import Matcher
 from contextcanary.places import PLACES
 from contextcanary.runs import CANARIES_FILE, create_run, load_run
 
@@ -26,6 +28,15 @@ def build_parser():
     new_run = commands.add_parser("new-run", help="make a run folder with a fresh canary for every place")
     new_run.add_argument("--out", type=Path, default=Path("runs"), help="where run folders go (default: runs)")
     new_run.add_argument("--note", default="", help='a label for the run, for example "context awareness on"')
+
+    scan = commands.add_parser("scan", help="search saved bodies for a run's canaries")
+    scan.add_argument("run_dir", type=Path, help="the run folder made by new-run")
+    scan.add_argument("paths", type=Path, nargs="+", help="files or folders of saved request or response bodies")
+    scan.add_argument(
+        "--content-encoding",
+        default=None,
+        help="Content-Encoding of the bodies, for example br (needed for brotli and raw deflate)",
+    )
     return parser
 
 
@@ -60,6 +71,38 @@ def start_new_run(out_dir, note):
     return 0
 
 
+def iter_files(paths):
+    for path in paths:
+        if path.is_dir():
+            yield from sorted(p for p in path.rglob("*") if p.is_file())
+        else:
+            yield path
+
+
+def scan_files(run_dir, paths, content_encoding):
+    try:
+        run = load_run(run_dir)
+    except (OSError, ValueError) as err:
+        print(f"contextcanary: cannot read run {run_dir}: {err}", file=sys.stderr)
+        return 2
+    missing = [p for p in paths if not p.exists()]
+    if missing:
+        print(f"contextcanary: {missing[0]} does not exist", file=sys.stderr)
+        return 2
+
+    matcher = Matcher(run["canaries"])
+    files = list(iter_files(paths))
+    total = 0
+    for path in files:
+        for match in matcher.find(path.read_bytes(), content_encoding):
+            total += 1
+            print(f"{path}: {match.place} {match.value} found as {match.form} ({match.layer} body)")
+
+    noun = "file" if len(files) == 1 else "files"
+    print(f"Scanned {len(files)} {noun} for run {run['run_id']}: {total} canary matches.")
+    return 1 if total else 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "places":
@@ -67,6 +110,8 @@ def main(argv=None):
         return 0
     if args.command == "new-run":
         return start_new_run(args.out, args.note)
+    if args.command == "scan":
+        return scan_files(args.run_dir, args.paths, args.content_encoding)
     return 2
 
 
