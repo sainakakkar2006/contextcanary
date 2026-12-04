@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. Placing the canaries automatically on macOS comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. Placing the canaries automatically on macOS comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -144,6 +144,59 @@ password_custom    not seen leaving the machine
 
 `flows.jsonl` is real traffic, with cookies and login tokens in it. It stays inside `runs/`, which git ignores.
 
+### Try it on the demo app
+
+Before pointing the tool at a real app, I wanted proof that the whole pipeline works. `demo/leaky_app.py` is a tiny app that leaks on purpose. It reads a run's canaries and sends four of them to a server it starts on 127.0.0.1, each in a different shape:
+
+| Place | How the demo sends it |
+|---|---|
+| `clipboard` | plain text in a JSON body |
+| `screen` | base64url inside the URL |
+| `before_cursor` | inside a gzip-compressed body |
+| `password_web` | as a SHA-256 hash in a header |
+
+Three of those four never contain the plain value, so a simple text search would miss them. The other five places are not sent at all. Nothing leaves your computer.
+
+```bash
+PYTHONPATH=src python3 -m contextcanary new-run --note demo
+mitmdump -s src/contextcanary/mitm_recorder.py --set ccrun=runs/<run id>
+```
+
+Then, in a second terminal:
+
+```bash
+python3 demo/leaky_app.py runs/<run id>
+```
+
+Stop `mitmdump` with Ctrl-C and check the run:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary check runs/<run id>
+```
+
+Real output from my Mac:
+
+```
+#1 request to 127.0.0.1: clipboard CC-CLP-75WNWS57MQK9 in body as plain (raw)
+#3 request to 127.0.0.1: screen CC-SCR-3F41AW72WEZ8 in url as base64 (raw)
+#5 request to 127.0.0.1: before_cursor CC-BCR-YYMQHX4Q8A9H in body as plain (gzip)
+#7 request to 127.0.0.1: password_web CC-PWW-HWK0T4TAQ0T6 in headers as sha256 (raw)
+
+Run 20261204-010757-90cf: 8 flows in flows.jsonl, 4 canary matches.
+
+screen             sent to 127.0.0.1
+before_cursor      sent to 127.0.0.1
+after_cursor       not seen leaving the machine
+background_window  not seen leaving the machine
+code_file_name     not seen leaving the machine
+clipboard          sent to 127.0.0.1
+password_native    not seen leaving the machine
+password_web       sent to 127.0.0.1
+password_custom    not seen leaving the machine
+```
+
+All four leaks were found, each in the right part of the request, and the five places the demo kept to itself show as not sent. `tests/test_end_to_end.py` runs these same steps automatically.
+
 ### What the matcher looks for
 
 An app may encode, hash or compress text before sending it, so the matcher does not only search for the plain value.
@@ -167,7 +220,7 @@ Base64 needs extra care. It turns every 3 bytes into 4 characters, so the same v
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13). The brotli and zstd tests are skipped if those libraries are not installed; CI installs them.
+The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13). The brotli and zstd tests are skipped if those libraries are not installed, and the end-to-end test is skipped if `mitmdump` is not installed. CI installs all three (mitmproxy only on 3.12 and 3.13, because it needs Python 3.12 or newer).
 
 ### Roadmap
 
@@ -175,7 +228,7 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 - [x] `new-run`: one fresh canary per place for each run
 - [x] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
 - [x] mitmproxy addon that records requests and WebSocket messages, and a `check` command
-- [ ] A small leaky demo app and an end-to-end test
+- [x] A small leaky demo app and an end-to-end test
 - [ ] macOS runner that places the canaries and triggers the app
 - [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
 - [ ] First real results, after the disclosure window
