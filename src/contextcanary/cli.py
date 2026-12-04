@@ -1,7 +1,7 @@
 """Command-line entry point for contextcanary.
 
-Exit codes: 0 means success (for scan: no canary found), 1 means scan found
-at least one canary, 2 means bad usage.
+Exit codes: 0 means success (for scan and check: no canary found), 1 means
+scan or check found at least one canary, 2 means bad usage.
 """
 
 import argparse
@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from contextcanary import __version__
+from contextcanary.flows import FLOWS_FILE, check_records, hosts_by_place, read_flows
 from contextcanary.matcher import Matcher
 from contextcanary.places import PLACES
 from contextcanary.runs import CANARIES_FILE, create_run, load_run
@@ -37,6 +38,9 @@ def build_parser():
         default=None,
         help="Content-Encoding of the bodies, for example br (needed for brotli and raw deflate)",
     )
+
+    check = commands.add_parser("check", help="search a run's recorded traffic (flows.jsonl) for its canaries")
+    check.add_argument("run_dir", type=Path, help="the run folder made by new-run and filled by the recorder")
     return parser
 
 
@@ -103,8 +107,41 @@ def scan_files(run_dir, paths, content_encoding):
     return 1 if total else 0
 
 
+def check_run(run_dir):
+    try:
+        run = load_run(run_dir)
+        records, bad_lines = read_flows(run_dir)
+    except FileNotFoundError as err:
+        print(f"contextcanary: {err.filename} not found. Record traffic into this run first.", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as err:
+        print(f"contextcanary: cannot read run {run_dir}: {err}", file=sys.stderr)
+        return 2
+
+    findings = check_records(records, run["canaries"])
+    for f in findings:
+        m = f.match
+        arrow = "to" if f.direction == "out" else "from"
+        print(f"#{f.n} {f.kind} {arrow} {f.host}: {m.place} {m.value} in {f.part} as {m.form} ({m.layer})")
+
+    print()
+    print(f"Run {run['run_id']}: {len(records)} flows in {FLOWS_FILE}, {len(findings)} canary matches.")
+    if bad_lines:
+        print(f"Skipped {bad_lines} unreadable line(s), usually the last line when the recorder was stopped.")
+    print()
+    sent = hosts_by_place(findings)
+    width = max(len(row["place"]) for row in run["canaries"])
+    for row in run["canaries"]:
+        hosts = sent.get(row["place"])
+        result = "sent to " + ", ".join(hosts) if hosts else "not seen leaving the machine"
+        print(f"{row['place']:<{width}}  {result}")
+    return 1 if findings else 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.command == "check":
+        return check_run(args.run_dir)
     if args.command == "places":
         print_places(args.json)
         return 0
