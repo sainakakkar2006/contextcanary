@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool lists the places it will test, makes a fresh set of canaries for each run, and can search saved request bodies for them. Recording live traffic and the macOS runner come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. Placing the canaries automatically on macOS comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -103,6 +103,47 @@ It exits with 1 when it finds a canary, so it can fail a CI job.
 
 Prefer a command on your PATH? `pip install -e .` and then run `contextcanary places`.
 
+### Record an app's traffic
+
+The recorder is a small mitmproxy addon, `src/contextcanary/mitm_recorder.py`. It only uses the Python standard library, so it works with the Homebrew build of mitmproxy too.
+
+1. Install mitmproxy (`brew install mitmproxy`) and run `mitmdump` once so it creates its certificate in `~/.mitmproxy`.
+2. Make a run: `PYTHONPATH=src python3 -m contextcanary new-run --note "context on"`.
+3. Start the recorder with that run folder:
+
+```bash
+mitmdump -s src/contextcanary/mitm_recorder.py --set ccrun=runs/20261202-190512-a3f9
+```
+
+4. Send the app's traffic through it. Either set the macOS proxy to `127.0.0.1:8080` (System Settings, Network, Details, Proxies), or use mitmproxy's local capture mode for one app (`--mode local:"App Name"`, see the mitmproxy docs for your version).
+5. For HTTPS, the app has to trust mitmproxy's certificate. Follow the "About Certificates" page in the mitmproxy docs, and remove the certificate from Keychain again when you finish testing.
+6. Put the canaries in place, use the app, then stop `mitmdump` with Ctrl-C.
+7. Check the run:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary check runs/20261202-190512-a3f9
+```
+
+Output from a local test where curl sent two canaries through mitmproxy 12.3.1 (one gzipped in a body, one base64-encoded in a URL):
+
+```
+#1 request to 127.0.0.1: clipboard CC-CLP-X05FHEFDRQ1C in body as plain (gzip)
+#3 request to 127.0.0.1: password_web CC-PWW-CCY3MP61PYSP in url as base64 (raw)
+
+Run 20261203-011930-4a81: 6 flows in flows.jsonl, 2 canary matches.
+
+screen             not seen leaving the machine
+...
+clipboard          sent to 127.0.0.1
+password_native    not seen leaving the machine
+password_web       sent to 127.0.0.1
+password_custom    not seen leaving the machine
+```
+
+`check` searches the URL, the headers and the body of every request, and the headers and body of every response and WebSocket message. If an app pins its certificates, its HTTPS connections fail through mitmproxy instead of showing up in `flows.jsonl`. That app goes in the results as "could not measure".
+
+`flows.jsonl` is real traffic, with cookies and login tokens in it. It stays inside `runs/`, which git ignores.
+
 ### What the matcher looks for
 
 An app may encode, hash or compress text before sending it, so the matcher does not only search for the plain value.
@@ -133,7 +174,7 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 - [x] Places list and CLI
 - [x] `new-run`: one fresh canary per place for each run
 - [x] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
-- [ ] mitmproxy addon that records requests and WebSocket messages
+- [x] mitmproxy addon that records requests and WebSocket messages, and a `check` command
 - [ ] A small leaky demo app and an end-to-end test
 - [ ] macOS runner that places the canaries and triggers the app
 - [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
