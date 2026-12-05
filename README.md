@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. Placing the canaries automatically on macOS comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. On macOS, `place` puts the canaries on screen, in the clipboard and in three kinds of password field. Triggering the app automatically comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -103,6 +103,40 @@ It exits with 1 when it finds a canary, so it can fail a CI job.
 
 Prefer a command on your PATH? `pip install -e .` and then run `contextcanary places`.
 
+### Place the canaries (macOS)
+
+`place` puts each canary where a desktop app could read it:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary place runs/20261202-190512-a3f9
+```
+
+```
+1. copy the clipboard canary
+2. open the background note in TextEdit
+3. open CC-FIL-3MZ209DXT8BE.py in Visual Studio Code
+4. open the test page in Safari
+```
+
+| Place | Where `place` puts it |
+|---|---|
+| `clipboard` | copied with `pbcopy` |
+| `background_window` | a note in TextEdit, behind the other windows |
+| `code_file_name` | the name of a file open in a code editor (the first installed of VS Code, Cursor, Zed and Xcode) |
+| `screen` | text on a local test page in the browser, which ends up as the active window |
+| `before_cursor`, `after_cursor` | a text field on the test page, with the cursor between the two values |
+| `password_web` | a real `<input type=password>` on the test page |
+| `password_custom` | a box on the test page built from a plain `div` that hides its text with CSS |
+| `password_native` | a native macOS password dialog (only with `--focus password_native`) |
+
+Only one field can have the keyboard focus. `--focus` picks it: `text` (the default), `password_web`, `password_custom` or `password_native`. The native dialog covers the screen, so it is only shown when it has the focus. Covering every focus choice takes four runs.
+
+An app that starts slowly (a cold start of VS Code takes a few seconds) can open on top of the test page. So `place` waits until each app is in front before it opens the next one, and it checks that the browser is still in front at the end. It reads the front app with `lsappinfo`, which ships with macOS and needs no extra permission. If the browser still is not in front, `place` says so and lists it under `not_in_front` in `placed.json`. Switch to the browser with Command-Tab in that case, because clicking the page would move the cursor.
+
+The test files go in the run folder under `stage/`. `place` also writes `placed.json`, which lists what was placed where. The report (still to come) will use it to show a place that was never placed as "not tested" instead of "not sent". `--dry-run` writes the files and prints the steps without opening anything.
+
+Your clipboard holds a fake value after `place`, so copy something else when the run is over.
+
 ### Record an app's traffic
 
 The recorder is a small mitmproxy addon, `src/contextcanary/mitm_recorder.py`. It only uses the Python standard library, so it works with the Homebrew build of mitmproxy too.
@@ -117,7 +151,7 @@ mitmdump -s src/contextcanary/mitm_recorder.py --set ccrun=runs/20261202-190512-
 
 4. Send the app's traffic through it. Either set the macOS proxy to `127.0.0.1:8080` (System Settings, Network, Details, Proxies), or use mitmproxy's local capture mode for one app (`--mode local:"App Name"`, see the mitmproxy docs for your version).
 5. For HTTPS, the app has to trust mitmproxy's certificate. Follow the "About Certificates" page in the mitmproxy docs, and remove the certificate from Keychain again when you finish testing.
-6. Put the canaries in place, use the app, then stop `mitmdump` with Ctrl-C.
+6. Put the canaries in place with `place` (see below), use the app, then stop `mitmdump` with Ctrl-C.
 7. Check the run:
 
 ```bash
@@ -229,7 +263,8 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 - [x] Matcher for plain, base64, URL-encoded, hex and hashed canaries inside gzip, deflate, brotli and zstd bodies
 - [x] mitmproxy addon that records requests and WebSocket messages, and a `check` command
 - [x] A small leaky demo app and an end-to-end test
-- [ ] macOS runner that places the canaries and triggers the app
+- [x] `place`: puts the canaries on screen, in the clipboard and in password fields on macOS
+- [ ] Trigger the app with a spoken test sentence, then stop recording
 - [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
 - [ ] First real results, after the disclosure window
 
