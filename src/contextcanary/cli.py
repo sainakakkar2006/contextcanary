@@ -1,17 +1,20 @@
 """Command-line entry point for contextcanary.
 
 Exit codes: 0 means success (for scan and check: no canary found), 1 means
-scan or check found at least one canary, 2 means bad usage.
+scan or check found at least one canary, 2 means bad usage or a step that
+failed.
 """
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 from contextcanary import __version__
 from contextcanary.flows import FLOWS_FILE, check_records, hosts_by_place, read_flows
 from contextcanary.matcher import Matcher
+from contextcanary.placer import FOCUS_CHOICES, execute, prepare, save_placed
 from contextcanary.places import PLACES
 from contextcanary.runs import CANARIES_FILE, create_run, load_run
 
@@ -41,6 +44,18 @@ def build_parser():
 
     check = commands.add_parser("check", help="search a run's recorded traffic (flows.jsonl) for its canaries")
     check.add_argument("run_dir", type=Path, help="the run folder made by new-run and filled by the recorder")
+
+    place = commands.add_parser("place", help="put a run's canaries on screen, in the clipboard and in form fields (macOS)")
+    place.add_argument("run_dir", type=Path, help="the run folder made by new-run")
+    place.add_argument(
+        "--focus",
+        choices=FOCUS_CHOICES,
+        default="text",
+        help="the field that gets the keyboard focus (default: text, with the cursor between two canaries)",
+    )
+    place.add_argument("--browser", default="Safari", help="browser app for the test page (default: Safari)")
+    place.add_argument("--editor", default=None, help="code editor app (default: the first installed of VS Code, Cursor, Zed, Xcode)")
+    place.add_argument("--dry-run", action="store_true", help="write the test files and print the steps, but open nothing")
     return parser
 
 
@@ -138,6 +153,45 @@ def check_run(run_dir):
     return 1 if findings else 0
 
 
+def place_canaries(run_dir, focus, browser, editor, dry_run):
+    if sys.platform != "darwin" and not dry_run:
+        print("contextcanary: place only works on macOS. Use --dry-run to see the steps.", file=sys.stderr)
+        return 2
+    try:
+        steps, placed = prepare(run_dir, focus=focus, browser=browser, editor=editor)
+    except (OSError, ValueError) as err:
+        print(f"contextcanary: cannot read run {run_dir}: {err}", file=sys.stderr)
+        return 2
+
+    for number, step in enumerate(steps, start=1):
+        print(f"{number}. {step.description}")
+    if dry_run:
+        print("Dry run: the test files are in the run folder, nothing was opened or copied.")
+        return 0
+
+    try:
+        missed = execute(steps)
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"contextcanary: a step failed: {err}", file=sys.stderr)
+        return 2
+    placed["not_in_front"] = missed
+    save_placed(run_dir, placed)
+
+    print()
+    print(f"Canaries placed. The keyboard focus is on: {focus}.")
+    if placed["browser"] in missed:
+        print(
+            f"{placed['browser']} did not stay in front. Switch to it with Command-Tab before you use the app "
+            "(clicking the page would move the cursor)."
+        )
+    if not placed["editor_is_code_editor"]:
+        print("No code editor was found, so the code file is open in TextEdit. Pick one with --editor.")
+    if placed["not_placed"]:
+        print("password_native is not placed in this run. Run again with --focus password_native to test it.")
+    print("Your clipboard now holds a fake value. Copy something else when the run is over.")
+    return 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "check":
@@ -149,6 +203,8 @@ def main(argv=None):
         return start_new_run(args.out, args.note)
     if args.command == "scan":
         return scan_files(args.run_dir, args.paths, args.content_encoding)
+    if args.command == "place":
+        return place_canaries(args.run_dir, args.focus, args.browser, args.editor, args.dry_run)
     return 2
 
 
