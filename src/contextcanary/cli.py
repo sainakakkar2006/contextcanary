@@ -17,6 +17,7 @@ from contextcanary.matcher import Matcher
 from contextcanary.placer import FOCUS_CHOICES, execute, prepare, save_placed
 from contextcanary.places import PLACES
 from contextcanary.runs import CANARIES_FILE, create_run, load_run
+from contextcanary.trigger import DEFAULT_DEVICE, MODES, TriggerError, describe, plan, preflight, run_plan
 
 
 def build_parser():
@@ -56,6 +57,25 @@ def build_parser():
     place.add_argument("--browser", default="Safari", help="browser app for the test page (default: Safari)")
     place.add_argument("--editor", default=None, help="code editor app (default: the first installed of VS Code, Cursor, Zed, Xcode)")
     place.add_argument("--dry-run", action="store_true", help="write the test files and print the steps, but open nothing")
+
+    trigger = commands.add_parser("trigger", help="press an app's dictation hotkey and speak a test sentence (macOS)")
+    trigger.add_argument("run_dir", type=Path, help="the run folder, after `place`")
+    trigger.add_argument("--hotkey", required=True, help='the app\'s dictation hotkey, for example fn, option+space or ctrl+cmd+d')
+    trigger.add_argument(
+        "--mode",
+        choices=MODES,
+        default="hold",
+        help="hold: hold the hotkey while speaking (default). toggle: press it before and after speaking",
+    )
+    trigger.add_argument(
+        "--audio-device",
+        default=DEFAULT_DEVICE,
+        help=f'where `say` plays the sentence (default: {DEFAULT_DEVICE}). "default" plays it out loud',
+    )
+    trigger.add_argument("--wait", type=float, default=15.0, help="seconds to wait after speaking (default: 15)")
+    trigger.add_argument("--record", action="store_true", help="start mitmdump with the recorder first and stop it at the end")
+    trigger.add_argument("--capture", default=None, help='mitmdump --mode for --record, for example "local:Wispr Flow"')
+    trigger.add_argument("--dry-run", action="store_true", help="print the steps, but press and say nothing")
     return parser
 
 
@@ -192,6 +212,49 @@ def place_canaries(run_dir, focus, browser, editor, dry_run):
     return 0
 
 
+def trigger_app(args):
+    if sys.platform != "darwin" and not args.dry_run:
+        print("contextcanary: trigger only works on macOS. Use --dry-run to see the steps.", file=sys.stderr)
+        return 2
+    try:
+        p = plan(
+            args.run_dir,
+            args.hotkey,
+            mode=args.mode,
+            device=args.audio_device,
+            wait=args.wait,
+            record=args.record,
+            capture=args.capture,
+        )
+    except (OSError, ValueError, TriggerError) as err:
+        print(f"contextcanary: {err}", file=sys.stderr)
+        return 2
+
+    for line in describe(p):
+        print(line)
+    if args.dry_run:
+        print("Dry run: nothing was pressed, said or recorded.")
+        return 0
+
+    try:
+        preflight(p)
+        path = run_plan(p)
+    except TriggerError as err:
+        print(f"contextcanary: {err}", file=sys.stderr)
+        return 2
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"contextcanary: a step failed: {err}", file=sys.stderr)
+        return 2
+
+    print()
+    print(f"Done. {path.name} says what was pressed and said.")
+    if p.record:
+        print(f"Next: contextcanary check {args.run_dir}")
+    else:
+        print(f"Stop your recorder, then run: contextcanary check {args.run_dir}")
+    return 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "check":
@@ -205,6 +268,8 @@ def main(argv=None):
         return scan_files(args.run_dir, args.paths, args.content_encoding)
     if args.command == "place":
         return place_canaries(args.run_dir, args.focus, args.browser, args.editor, args.dry_run)
+    if args.command == "trigger":
+        return trigger_app(args)
     return 2
 
 
