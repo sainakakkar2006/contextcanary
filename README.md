@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. On macOS, `place` puts the canaries on screen, in the clipboard and in three kinds of password field. Triggering the app automatically comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. On macOS, `place` puts the canaries on screen, in the clipboard and in three kinds of password field, and `trigger` presses an app's dictation hotkey and speaks a test sentence into it. Claims files and a report come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -137,6 +137,41 @@ The test files go in the run folder under `stage/`. `place` also writes `placed.
 
 Your clipboard holds a fake value after `place`, so copy something else when the run is over.
 
+### Trigger the app (macOS)
+
+`trigger` makes a dictation app do its job while the canaries are out. It presses the app's hotkey, speaks a fixed test sentence, lets go, and waits for the app to send what it sends:
+
+```bash
+PYTHONPATH=src python3 -m contextcanary trigger runs/20261202-190512-a3f9 --hotkey fn --record
+```
+
+```
+1. start mitmdump with the recorder
+2. bring the test page in Safari to the front
+3. hold fn
+4. say the test sentence into BlackHole 2ch
+5. release fn
+6. wait 15 seconds for the app to send
+7. stop mitmdump
+```
+
+Setup, once:
+
+1. Install BlackHole, a free virtual audio device: `brew install blackhole-2ch`. In the app you test, set the microphone to "BlackHole 2ch". The app then hears `say` directly, with no speakers or room noise. To skip BlackHole, use `--audio-device default`, which plays the sentence out loud for the built-in microphone.
+2. Give your terminal app Accessibility access (System Settings, Privacy & Security, Accessibility), then quit and reopen it. Without it, macOS drops the key presses without an error, so `trigger` checks this first and stops if it is missing.
+
+Options:
+
+- `--hotkey` is the app's dictation shortcut: a modifier on its own (`fn`, `right_option`) or a combination (`option+space`, `ctrl+cmd+d`). Keys are sent as separate key down and key up events, so hold-to-talk keys like `fn` work.
+- `--mode hold` (the default) holds the hotkey while speaking. `--mode toggle` presses it once before and once after, for apps where one press starts dictation and the next one stops it.
+- `--record` starts `mitmdump` with the recorder before the trigger and stops it with Ctrl-C at the end. `--capture "local:App Name"` passes a capture mode on to `mitmdump`. Without `--record`, run the recorder yourself as shown below.
+- `--wait` sets how long to wait after speaking (15 seconds by default).
+- `--dry-run` prints the steps and does nothing.
+
+Running `trigger` from a terminal puts the terminal in front, so `trigger` first brings back the window that `place` focused (the test page, or the native password dialog). If that window does not come to the front, it stops before pressing anything, so the dictated text never lands in the terminal. It writes `triggered.json` in the run folder with the hotkey, the sentence and the times.
+
+The test sentence is the same in every run and holds no canary. Audio is not checked, only the text context an app sends with it.
+
 ### Record an app's traffic
 
 The recorder is a small mitmproxy addon, `src/contextcanary/mitm_recorder.py`. It only uses the Python standard library, so it works with the Homebrew build of mitmproxy too.
@@ -151,7 +186,7 @@ mitmdump -s src/contextcanary/mitm_recorder.py --set ccrun=runs/20261202-190512-
 
 4. Send the app's traffic through it. Either set the macOS proxy to `127.0.0.1:8080` (System Settings, Network, Details, Proxies), or use mitmproxy's local capture mode for one app (`--mode local:"App Name"`, see the mitmproxy docs for your version).
 5. For HTTPS, the app has to trust mitmproxy's certificate. Follow the "About Certificates" page in the mitmproxy docs, and remove the certificate from Keychain again when you finish testing.
-6. Put the canaries in place with `place` (see below), use the app, then stop `mitmdump` with Ctrl-C.
+6. Put the canaries in place with `place`, use the app (or let `trigger` do it), then stop `mitmdump` with Ctrl-C. `trigger --record` does steps 3 and 6 for you.
 7. Check the run:
 
 ```bash
@@ -264,7 +299,7 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 - [x] mitmproxy addon that records requests and WebSocket messages, and a `check` command
 - [x] A small leaky demo app and an end-to-end test
 - [x] `place`: puts the canaries on screen, in the clipboard and in password fields on macOS
-- [ ] Trigger the app with a spoken test sentence, then stop recording
+- [x] `trigger`: presses the app's hotkey, speaks a test sentence, then stops recording
 - [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
 - [ ] First real results, after the disclosure window
 
