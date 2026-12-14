@@ -1,0 +1,92 @@
+{
+  "app": "Demo leaky app",
+  "tested_version": "demo/leaky_app.py (made-up docs, written to show every result)",
+  "capabilities": [
+    "screen_context",
+    "clipboard"
+  ],
+  "claims": [
+    {
+      "id": "clipboard-own-server",
+      "capability": "clipboard",
+      "doc_url": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+      "read_on": "2026-12-11",
+      "says": "Clipboard text is sent only to our own server.",
+      "places": [
+        "clipboard"
+      ],
+      "sent": true,
+      "hosts": [
+        "127.0.0.1"
+      ],
+      "answers": [
+        "clipboard-sent"
+      ]
+    },
+    {
+      "id": "no-passwords",
+      "capability": "screen_context",
+      "doc_url": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+      "read_on": "2026-12-11",
+      "says": "Password fields are never read.",
+      "places": [
+        "password_native",
+        "password_web",
+        "password_custom"
+      ],
+      "sent": false,
+      "answers": [
+        "passwords"
+      ]
+    },
+    {
+      "id": "active-window-only",
+      "capability": "screen_context",
+      "doc_url": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+      "read_on": "2026-12-11",
+      "says": "Only the active window is read, never the windows behind it.",
+      "places": [
+        "background_window"
+      ],
+      "sent": false,
+      "answers": [
+        "what-is-read"
+      ]
+    },
+    {
+      "id": "code-file-names",
+      "capability": "screen_context",
+      "doc_url": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+      "read_on": "2026-12-11",
+      "says": "Names of open code files are sent to help spell variable names.",
+      "places": [
+        "code_file_name"
+      ],
+      "sent": true
+    }
+  ],
+  "lifecycle": {
+    "capture": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+    "transport": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+    "processing": null,
+    "caching": null,
+    "logging": null,
+    "training": null,
+    "deletion": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py"
+  },
+  "retention": [
+    {
+      "id": "context-30-days",
+      "capability": "clipboard",
+      "doc_url": "https://github.com/sainakakkar2006/contextcanary/blob/main/demo/leaky_app.py",
+      "read_on": "2026-12-11",
+      "says": "Context is deleted after 30 days.",
+      "ttl_days": 30,
+      "places": [
+        "clipboard",
+        "screen",
+        "before_cursor"
+      ]
+    }
+  ]
+}
