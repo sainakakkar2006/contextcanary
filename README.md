@@ -21,7 +21,7 @@ The idea is simple. Put a fake value (a canary) in every place an app could read
 
 ### Status
 
-This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. On macOS, `place` puts the canaries on screen, in the clipboard and in three kinds of password field, and `trigger` presses an app's dictation hotkey and speaks a test sentence into it. Claims files and a report come next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
+This is an early version. Right now the tool makes a fresh set of canaries for each run, records an app's traffic through mitmproxy, and finds the canaries in it. A small demo app that leaks on purpose tests all of that end to end. On macOS, `place` puts the canaries on screen, in the clipboard and in three kinds of password field, and `trigger` presses an app's dictation hotkey and speaks a test sentence into it. `report` compares the traffic with what an app's docs claim, and `recheck` tests deletion claims against the app's own data export. The first real app comes next (see Roadmap). Nothing has been measured yet, so there are no results in this README.
 
 ### Places it tests
 
@@ -266,6 +266,43 @@ password_custom    not seen leaving the machine
 
 All four leaks were found, each in the right part of the request, and the five places the demo kept to itself show as not sent. `tests/test_end_to_end.py` runs these same steps automatically.
 
+### Compare with the docs
+
+A run only means something next to what the app promises. Each app gets a claims file in `claims/`: every claim quotes its doc, links it, and says the day I read it, because docs change. A claim names the places it is about and whether their text should leave the machine. `claims/demo-leaky-app.json` is a full example, with made-up docs for the demo app so that every result shows up once.
+
+```bash
+PYTHONPATH=src python3 -m contextcanary report runs/20261211-004116-b01f --claims claims/demo-leaky-app.json
+```
+
+```
+clipboard-own-server  matches the docs: clipboard sent to 127.0.0.1
+no-passwords          contradicts the docs: password_web sent to 127.0.0.1
+active-window-only    matches the docs: nothing from these places left the machine
+code-file-names       not observed: the docs say it is sent, but no canary was seen
+```
+
+It writes `report.md` in the run folder: the claims table, the flow numbers behind each contradiction (canaries masked as `CC-PWW-…`), and two lists that come from how CJ Paine, a privacy engineer at Costco, reviews AI suppliers (IAPP P.S.R. 2026 session "You Are Only as Safe as Your Suppliers", and the AI Governance Collective podcast, November 2026):
+
+- **Questions the docs leave open.** CJ assesses AI one capability at a time, and each capability brings its own follow-up questions. A claims file lists the app's capabilities (`dictation`, `screen_context`, `clipboard`, `chat_assistant`, `meeting_notes`), and the report lists every checklist question for them that no claim answers.
+- **Data lifecycle gaps.** CJ's red flag is a supplier who cannot walk a prompt step by step through its life, including caches, retrieval stores and logs. The claims file links the doc for each step (capture, transport, processing, caching, logging, training, deletion), and the report names the steps nobody documented.
+
+`report` exits with 1 when a claim is contradicted.
+
+#### Retention claims
+
+Some claims are about time: "context is deleted after 30 days". CJ asks for proof at day 35. A run's canaries were sent on a known day, so the user's half of that proof is possible: request the app's data export after the stated time plus 5 days, then search it.
+
+```bash
+PYTHONPATH=src python3 -m contextcanary recheck runs/20261211-004116-b01f --claims claims/demo-leaky-app.json --export ~/Downloads/export.zip
+```
+
+```
+context-30-days (30 days, due 2027-01-15): still in the export after the deadline (contradicts the docs)
+  found in /Users/me/Downloads/export.zip!history/context.json
+```
+
+It reads zip files, folders and single files, uses the same matcher as `check` (so encoded and hashed canaries count), skips any file over 32 MiB instead of reading it, and writes `recheck.json` in the run folder. A canary still in the export after the deadline contradicts the claim. A clean export is weaker evidence: it shows what the export holds, not that every copy on the vendor's side is gone.
+
 ### What the matcher looks for
 
 An app may encode, hash or compress text before sending it, so the matcher does not only search for the plain value.
@@ -300,7 +337,7 @@ The same tests run on every push in GitHub Actions (Python 3.10, 3.12 and 3.13).
 - [x] A small leaky demo app and an end-to-end test
 - [x] `place`: puts the canaries on screen, in the clipboard and in password fields on macOS
 - [x] `trigger`: presses the app's hotkey, speaks a test sentence, then stops recording
-- [ ] Claims files (what each app's docs say, with the link and the date I read it) and a report
+- [x] Claims files (what each app's docs say, with the link and the date I read it), a report, and `recheck` for deletion claims
 - [ ] First real results, after the disclosure window
 
 ### Related work
